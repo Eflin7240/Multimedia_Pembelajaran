@@ -3,8 +3,9 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowDown, ArrowLeft, ArrowRight, Check, CheckCircle2, Download, XCircle } from 'lucide-react'
 import AnalogiLemari from '../components/AnalogiLemari'
 import CekPemahaman from '../components/CekPemahaman'
+import PendalamanSection from '../components/PendalamanSection'
 import VideoPlayer from '../components/VideoPlayer'
-import { detailModul } from '../data/materi'
+import { useDetailModul } from '../lib/materiStore'
 import type { Materi, ModulDetail, ToolsInteraktif } from '../data/materi/types'
 import { tandaiSelesai } from '../lib/progres'
 
@@ -49,6 +50,11 @@ type Langkah = { id: string; label: string; sub: string }
 const lompat = (id: string) => {
   const pelan = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   document.getElementById(id)?.scrollIntoView({ behavior: pelan ? 'auto' : 'smooth', block: 'start' })
+  try {
+    window.history.replaceState(null, '', `#${id}`)
+  } catch {
+    /* abaikan jika history tidak tersedia */
+  }
 }
 
 /* ---------- Satu bagian dalam jalur baca ---------- */
@@ -63,20 +69,10 @@ type BagianProps = {
   children: ReactNode
 }
 
-function Bagian({ id, no, label, judul, lead, penanda, children }: BagianProps) {
+function Bagian({ id, judul, lead, children }: BagianProps) {
   return (
     <section id={id} className="scroll-mt-32">
-      <p className="flex flex-wrap items-center gap-3 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-primary">
-        <span>{String(no).padStart(2, '0')}</span>
-        <span className="h-px w-8 bg-primary/40" aria-hidden="true" />
-        <span>{label}</span>
-        {penanda && (
-          <span className="rounded-full bg-primary px-2.5 py-0.5 text-[11px] font-bold normal-case tracking-normal text-white">
-            {penanda}
-          </span>
-        )}
-      </p>
-      <h2 className="mt-3 max-w-[30ch] text-3xl font-extrabold leading-[1.1] tracking-tight text-balance sm:text-4xl">
+      <h2 className="max-w-[30ch] text-3xl font-extrabold leading-[1.1] tracking-tight text-balance sm:text-4xl">
         {judul}
       </h2>
       {lead && <p className="mt-4 max-w-[65ch] text-base leading-relaxed text-slate-600">{lead}</p>}
@@ -147,7 +143,7 @@ function Jelajahi({ data }: { data: ToolsInteraktif }) {
 
 export default function MateriDefault() {
   const { id = '' } = useParams()
-  const detail = detailModul[id]
+  const { detail } = useDetailModul(id)
 
   if (!detail?.materi) {
     return (
@@ -179,6 +175,9 @@ function Isi({ id, detail, materi }: IsiProps) {
       { id: 'tonton', label: 'Tonton', sub: `Video ${materi.video.durasi}` },
       { id: 'pahami', label: 'Pahami', sub: materi.intisari.judul },
     ]
+    if (materi.pendalaman) {
+      daftar.push({ id: 'pendalaman', label: 'Pendalaman', sub: materi.pendalaman.judul })
+    }
     if (materi.toolsInteraktif) {
       daftar.push({ id: 'jelajahi', label: 'Jelajahi', sub: materi.toolsInteraktif.judul })
     }
@@ -193,6 +192,17 @@ function Isi({ id, detail, materi }: IsiProps) {
   }, [materi, gaya.label])
 
   const no = (idBagian: string) => langkah.findIndex((l) => l.id === idBagian) + 1
+
+  // Pulihkan posisi bagian dari URL hash saat halaman di-refresh
+  useEffect(() => {
+    const hash = window.location.hash.replace(/^#/, '')
+    if (!hash) return
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById(hash)
+      if (el) el.scrollIntoView({ behavior: 'auto', block: 'start' })
+    }, 60)
+    return () => window.clearTimeout(timer)
+  }, [id])
 
   // Tandai langkah yang sedang dibaca: bagian yang melewati garis 30-40% tinggi layar
   useEffect(() => {
@@ -234,15 +244,13 @@ function Isi({ id, detail, materi }: IsiProps) {
           <ArrowLeft size={16} /> Kembali ke Modul
         </Link>
 
-        <p className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">
-          <span className="text-primary">Materi · {detail.judul.split(':')[0]}</span>
-          <span>{materi.kd}</span>
-          <span>± {materi.estimasiMenit} menit</span>
-        </p>
-        <h1 className="mt-4 max-w-3xl text-4xl font-extrabold leading-[1.05] tracking-tight text-balance sm:text-5xl">
+        <h1 className="mt-6 max-w-3xl text-4xl font-extrabold leading-[1.05] tracking-tight text-balance sm:text-5xl">
           {materi.judul}
         </h1>
-        <p className="mt-5 max-w-[60ch] text-lg leading-relaxed text-slate-600">{materi.deskripsi}</p>
+        <p className="mt-3 font-mono text-xs font-medium text-slate-500">
+          {materi.kd} · ± {materi.estimasiMenit} menit
+        </p>
+        <p className="mt-4 max-w-[60ch] text-lg leading-relaxed text-slate-600">{materi.deskripsi}</p>
 
         <button
           type="button"
@@ -368,6 +376,18 @@ function Isi({ id, detail, materi }: IsiProps) {
           </Bagian>
 
           {/* Jelajahi (hanya modul dengan toolsInteraktif) */}
+          {materi.pendalaman && (
+            <Bagian
+              id="pendalaman"
+              no={no('pendalaman')}
+              label="Pendalaman"
+              judul={materi.pendalaman.judul}
+              lead={materi.pendalaman.pengantar}
+            >
+              <PendalamanSection data={materi.pendalaman} />
+            </Bagian>
+          )}
+
           {materi.toolsInteraktif && (
             <Bagian
               id="jelajahi"
